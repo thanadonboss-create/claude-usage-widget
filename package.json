@@ -1,6 +1,6 @@
 {
   "name": "claude-usage-widget",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Floating desktop widget showing Claude usage (session / weekly).",
   "main": "main.js",
   "scripts": {
@@ -26,7 +26,8 @@
       {
         "provider": "github",
         "owner": "thanadonboss-create",
-        "repo": "claude-usage-widget"
+        "repo": "claude-usage-widget",
+        "releaseType": "release"
       }
     ],
     "directories": {

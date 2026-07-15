@@ -325,7 +325,7 @@
   <div class="footer">
     <div class="status">
       <span class="status-dot" id="status-dot"></span>
-      <span id="status-text">อัปเดต 23:31 &middot; ทุก 10 นาที</span>
+      <span id="status-text">อัปเดต 23:31 &middot; ทุก 5 นาที</span>
     </div>
     <div class="actions">
       <button class="icon-btn" id="settings-btn" aria-label="Settings" title="Settings">
@@ -470,7 +470,7 @@
       statusText.textContent = `ดึงข้อมูลไม่ได้ (${data._error || 'error'})`;
     } else {
       dot.className = 'status-dot';
-      statusText.textContent = `อัปเดต ${hh}:${mm} · ทุก 10 นาที`;
+      statusText.textContent = `อัปเดต ${hh}:${mm} · ทุก 5 นาที`;
     }
   }
 
