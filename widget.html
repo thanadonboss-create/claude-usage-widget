@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<title>Claude Usage Widget</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    background: transparent;
+    overflow: hidden; /* no scrollbar — window is sized to fit the card */
+    font-family: "Segoe UI", "Noto Sans Thai", -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  /* padding leaves room for the card's drop shadow; main.js sizes the
+     window to card size + this padding so nothing is clipped. */
+  body { padding: 6px 18px 30px 18px; }
+
+  .card {
+    width: 336px;
+    margin: 0 auto; /* จัดกึ่งกลางให้ตรงกับคาปิบาร่าด้านบน */
+    padding: 18px 20px 16px;
+    border-radius: 20px;
+    /* --card-bg is set from JS when the user picks a color; otherwise this
+       original brown gradient (the fallback) is used. */
+    background: var(--card-bg, linear-gradient(155deg, rgba(46, 36, 30, 0.88), rgba(28, 22, 18, 0.92)));
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+    color: #f4efe9;
+    -webkit-app-region: drag;
+    user-select: none;
+  }
+
+  .header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+
+  .icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    background: linear-gradient(155deg, #f6b46a, #e8843f);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .icon svg { width: 14px; height: 14px; }
+
+  .title {
+    font-size: 14px;
+    font-weight: 600;
+    flex: 1;
+    white-space: nowrap;
+  }
+
+  .badge {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: #d9c8ae;
+    color: #4a3a24;
+    white-space: nowrap;
+  }
+
+  .close-btn {
+    -webkit-app-region: no-drag;
+    width: 22px;
+    height: 22px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    color: rgba(244, 239, 233, 0.55);
+    cursor: pointer;
+    background: none;
+    border: none;
+    padding: 0;
+  }
+  .close-btn:hover { background: rgba(255, 255, 255, 0.08); color: #f4efe9; }
+  .close-btn svg { width: 12px; height: 12px; }
+
+  .row {
+    margin-bottom: 14px;
+  }
+  .row:last-of-type { margin-bottom: 0; }
+
+  .row-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 7px;
+    font-size: 13px;
+  }
+  .row-label { color: rgba(244, 239, 233, 0.9); }
+  .row-value { color: rgba(244, 239, 233, 0.65); }
+  .row-value b { color: #f4efe9; font-weight: 600; }
+
+  .bar-track {
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+    overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #7c7ff0, #9b7cf0);
+    transition: width 0.4s ease;
+  }
+  .bar-fill.warn { background: linear-gradient(90deg, #f0b45f, #f0954d); }
+  .bar-fill.danger { background: linear-gradient(90deg, #f0705f, #e8433f); }
+
+  .row-sub {
+    margin-top: 6px;
+    font-size: 11.5px;
+    color: rgba(244, 239, 233, 0.45);
+  }
+
+  .divider {
+    height: 1px;
+    background: rgba(255, 255, 255, 0.08);
+    margin: 14px 0;
+  }
+
+  .footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 14px;
+  }
+
+  .status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: rgba(244, 239, 233, 0.45);
+  }
+  .status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #4ade80;
+    flex-shrink: 0;
+  }
+  .status-dot.stale { background: #f0b45f; }
+  .status-dot.error { background: #e8433f; }
+
+  .actions {
+    -webkit-app-region: no-drag;
+    display: flex;
+    gap: 4px;
+  }
+  .icon-btn {
+    width: 24px;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    color: rgba(244, 239, 233, 0.55);
+    cursor: pointer;
+    background: none;
+    border: none;
+    padding: 0;
+  }
+  .icon-btn:hover { background: rgba(255, 255, 255, 0.08); color: #f4efe9; }
+  .icon-btn svg { width: 14px; height: 14px; }
+  .icon-btn.spin svg { animation: spin 0.6s linear; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ── คาปิบาร่า pixel-art โยกบนหัวการ์ด ─────────────────────────────
+     sprite sheet capybeats.png = 8 คอลัมน์ × 9 แถว = 72 เฟรม (192×208px/เฟรม)
+     เล่นด้วย CSS steps() ล้วน 2 แกน (x=คอลัมน์, y=แถว) — ไม่มี JS/timer
+     ปรับขนาดที่ค่า CAPY_SCALE ใน <script> ด้านล่าง */
+  :root {
+    --capy-scale: 0.34; /* กำหนดจริงจาก CAPY_SCALE ใน JS */
+    --capy-fw: calc(192px * var(--capy-scale));
+    --capy-fh: calc(208px * var(--capy-scale));
+  }
+  .capy {
+    position: relative;
+    z-index: 2;
+    display: block;
+    width: var(--capy-fw);
+    height: var(--capy-fh);
+    /* เกยลงบนขอบบนการ์ด ~12px ที่เหลือโผล่พ้นขึ้นไป */
+    margin: 0 auto calc((var(--capy-fh) - 12px) * -1);
+    background-image: url("mascots/capybeats.png");
+    background-repeat: no-repeat;
+    background-size: calc(var(--capy-fw) * 8) calc(var(--capy-fh) * 9);
+    image-rendering: pixelated;
+    pointer-events: none; /* คลิก/ลากทะลุไปโดนการ์ดได้ */
+    animation: capy-col 0.8s steps(8) infinite,
+               capy-row 7.2s steps(9) infinite;
+  }
+  @keyframes capy-col {
+    from { background-position-x: 0; }
+    to   { background-position-x: calc(var(--capy-fw) * -8); }
+  }
+  @keyframes capy-row {
+    from { background-position-y: 0; }
+    to   { background-position-y: calc(var(--capy-fh) * -9); }
+  }
+
+  /* มาสคอตแบบรูปนิ่ง (PNG ใบเดียว ไม่ใช่ sprite): แสดงรูปเดียวเต็มตัว
+     แล้วโยกทั้งตัวด้วย transform ให้ดูมีชีวิต — เด้งขึ้นลง + เอียงเบาๆ.
+     amplitude เล็กกว่าช่องว่างที่ background-size:contain เผื่อไว้ จึงไม่โดนตัด. */
+  .capy.static {
+    background-size: contain;
+    background-position: center;
+    background-repeat: no-repeat;
+    animation: capy-bob 2.4s ease-in-out infinite;
+  }
+  @keyframes capy-bob {
+    0%, 100% { transform: translateY(0) rotate(-2.5deg); }
+    50%      { transform: translateY(-2.5px) rotate(2.5deg); }
+  }
+
+  /* ── แผงตั้งค่าในการ์ด ─────────────────────────────────────────── */
+  .settings-panel { -webkit-app-region: no-drag; }
+  .settings-panel[hidden] { display: none; }
+  .setting-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 12px;
+  }
+  .setting-row.col { flex-direction: column; align-items: stretch; gap: 8px; }
+  .setting-rowhead { display: flex; align-items: center; justify-content: space-between; }
+  .setting-label { font-size: 12px; color: rgba(244, 239, 233, 0.9); }
+  .setting-ctl { display: flex; align-items: center; gap: 8px; }
+  #card-color {
+    -webkit-app-region: no-drag;
+    width: 32px; height: 24px; padding: 0;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 6px; background: none; cursor: pointer;
+  }
+  .text-btn {
+    -webkit-app-region: no-drag;
+    font-size: 11px; color: rgba(244, 239, 233, 0.6);
+    background: none; border: none; cursor: pointer; padding: 2px 4px;
+  }
+  .text-btn:hover { color: #f4efe9; }
+  .mascot-list { display: flex; flex-wrap: wrap; gap: 6px; }
+  .mascot-thumb {
+    -webkit-app-region: no-drag;
+    width: 34px; height: 34px; padding: 0;
+    border: 2px solid transparent; border-radius: 8px;
+    background-color: rgba(255, 255, 255, 0.06);
+    background-repeat: no-repeat; cursor: pointer;
+    image-rendering: pixelated;
+  }
+  .mascot-thumb:hover { background-color: rgba(255, 255, 255, 0.12); }
+  .mascot-thumb.sel {
+    border-color: #f6b46a;
+    background-color: rgba(246, 180, 106, 0.15);
+  }
+  .mascot-cell { position: relative; display: flex; }
+  .mascot-del {
+    -webkit-app-region: no-drag;
+    position: absolute; top: -5px; right: -5px;
+    width: 16px; height: 16px; padding: 0; border: none; border-radius: 50%;
+    background: #e8433f; color: #fff; font-size: 13px; line-height: 1; cursor: pointer;
+    display: none; align-items: center; justify-content: center;
+  }
+  .mascot-del:hover { background: #f0705f; }
+  .mascot-cell:hover .mascot-del { display: flex; }
+  .icon-btn.active { background: rgba(255, 255, 255, 0.08); color: #f4efe9; }
+</style>
+</head>
+<body>
+
+<div class="capy" aria-hidden="true"></div>
+
+<div class="card" id="card">
+  <div class="header">
+    <div class="icon">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#3a2410" stroke-width="2.4" stroke-linecap="round">
+        <path d="M12 3v18M4.5 7.5l15 9M19.5 7.5l-15 9"/>
+      </svg>
+    </div>
+    <div class="title">Claude Usage</div>
+    <div class="badge" id="plan-badge">Max (20&times;)</div>
+    <button class="close-btn" id="close-btn" aria-label="Close" title="Close">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M4 4l16 16M20 4L4 20"/></svg>
+    </button>
+  </div>
+
+  <div class="row">
+    <div class="row-top">
+      <span class="row-label">Context window</span>
+      <span class="row-value"><b id="ctx-pct">–</b> ใช้ไป</span>
+    </div>
+    <div class="bar-track"><div class="bar-fill" id="ctx-bar" style="width: 0%;"></div></div>
+    <div class="row-sub" id="ctx-sub">–</div>
+  </div>
+
+  <div class="row">
+    <div class="row-top">
+      <span class="row-label">Current session</span>
+      <span class="row-value"><b id="session-pct">12%</b> ใช้ไป</span>
+    </div>
+    <div class="bar-track"><div class="bar-fill" id="session-bar" style="width: 12%;"></div></div>
+    <div class="row-sub" id="session-sub">รีเซ็ตใน 0ชม. 48นาที</div>
+  </div>
+
+  <div class="row">
+    <div class="row-top">
+      <span class="row-label">Weekly limits, all models</span>
+      <span class="row-value"><b id="weekly-pct">10%</b> ใช้ไป</span>
+    </div>
+    <div class="bar-track"><div class="bar-fill" id="weekly-bar" style="width: 10%;"></div></div>
+    <div class="row-sub" id="weekly-sub">รีเซ็ต จ. 13/07 12:59</div>
+  </div>
+
+  <div class="footer">
+    <div class="status">
+      <span class="status-dot" id="status-dot"></span>
+      <span id="status-text">อัปเดต 23:31 &middot; ทุก 10 นาที</span>
+    </div>
+    <div class="actions">
+      <button class="icon-btn" id="settings-btn" aria-label="Settings" title="Settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+      </button>
+      <button class="icon-btn" id="refresh-btn" aria-label="Refresh now" title="Refresh now">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12a9 9 0 1 1-3.3-6.9M21 3v6h-6"/>
+        </svg>
+      </button>
+      <button class="icon-btn" id="lock-btn" aria-label="Lock to this display" title="Lock to this display">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <div class="settings-panel" id="settings-panel" hidden>
+    <div class="divider"></div>
+    <div class="setting-row">
+      <span class="setting-label">สีการ์ด</span>
+      <div class="setting-ctl">
+        <input type="color" id="card-color" aria-label="เลือกสีการ์ด">
+        <button class="text-btn" id="color-reset">คืนค่าเดิม</button>
+      </div>
+    </div>
+    <div class="setting-row col">
+      <div class="setting-rowhead">
+        <span class="setting-label">มาสคอต</span>
+        <button class="text-btn" id="mascot-add">➕ เพิ่มรูป</button>
+      </div>
+      <div class="mascot-list" id="mascot-list"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // เชื่อมกับ backend จริง: preload.js ควร expose window.claudeUsageAPI
+  // ให้ getUsage() คืนค่า JSON เดียวกับที่ claude-usage.js --json พ่นออกมา
+  // ถ้าไม่มี (เช่นเปิดไฟล์นี้ตรงๆ ใน browser เพื่อดูดีไซน์) จะใช้ค่าตัวอย่างแทน
+
+  // ═══ CAPY_SCALE — ปรับขนาดคาปิบาร่าตรงนี้ ═══
+  // 1 = เต็มเฟรม (192×208px), 0.34 ≈ 65×71px กำลังดีบนการ์ด
+  const CAPY_SCALE = 0.34;
+  document.documentElement.style.setProperty('--capy-scale', CAPY_SCALE);
+
+  const REFRESH_MS = 5 * 60 * 1000;
+
+  function barClass(pct) {
+    if (pct >= 90) return 'danger';
+    if (pct >= 75) return 'warn';
+    return '';
+  }
+
+  function fmtTok(n) {
+    if (n >= 10000) return Math.round(n / 1000) + 'k';
+    if (n >= 1000) return (n / 1000).toFixed(1) + 'k';
+    return String(n);
+  }
+
+  function fmtRel(iso) {
+    if (!iso) return '';
+    const diffSec = Math.max(0, (new Date(iso) - new Date()) / 1000);
+    const h = Math.floor(diffSec / 3600);
+    const m = Math.floor((diffSec % 3600) / 60);
+    return `รีเซ็ตใน ${h}ชม. ${m}นาที`;
+  }
+
+  function fmtWhen(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    const days = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const hh = String(d.getHours()).padStart(2, '0');
+    const min = String(d.getMinutes()).padStart(2, '0');
+    return `รีเซ็ต ${days[d.getDay()]} ${dd}/${mm} ${hh}:${min}`;
+  }
+
+  function render(data) {
+    const plan = data._plan || 'Claude';
+    document.getElementById('plan-badge').textContent = plan;
+
+    let session = { pct: 0, sub: '' };
+    let weekly = { pct: 0, sub: '' };
+
+    const limits = data.limits || [];
+    if (limits.length) {
+      for (const lim of limits) {
+        if (lim.kind === 'session') session = { pct: lim.percent || 0, sub: fmtRel(lim.resets_at) };
+        else if (lim.kind === 'weekly_all') weekly = { pct: lim.percent || 0, sub: fmtWhen(lim.resets_at) };
+      }
+    } else {
+      const fh = data.five_hour || {};
+      const sd = data.seven_day || {};
+      session = { pct: fh.utilization || 0, sub: fmtRel(fh.resets_at) };
+      weekly = { pct: sd.utilization || 0, sub: fmtWhen(sd.resets_at) };
+    }
+
+    document.getElementById('session-pct').textContent = `${Math.round(session.pct)}%`;
+    document.getElementById('session-bar').style.width = `${session.pct}%`;
+    document.getElementById('session-bar').className = `bar-fill ${barClass(session.pct)}`;
+    document.getElementById('session-sub').textContent = session.sub;
+
+    document.getElementById('weekly-pct').textContent = `${Math.round(weekly.pct)}%`;
+    document.getElementById('weekly-bar').style.width = `${weekly.pct}%`;
+    document.getElementById('weekly-bar').className = `bar-fill ${barClass(weekly.pct)}`;
+    document.getElementById('weekly-sub').textContent = weekly.sub;
+
+    // แถว context: context window ของแชท Claude Code ที่ active ล่าสุด
+    const ctx = data._context;
+    const ctxPct = document.getElementById('ctx-pct');
+    const ctxBar = document.getElementById('ctx-bar');
+    const ctxSub = document.getElementById('ctx-sub');
+    if (ctx && ctx.used) {
+      const pct = ctx.percent || 0;
+      ctxPct.textContent = `${Math.round(pct)}%`;
+      ctxBar.style.width = `${pct}%`;
+      ctxBar.className = `bar-fill ${barClass(pct)}`;
+      ctxSub.textContent = `${fmtTok(ctx.used)} / ${fmtTok(ctx.limit)} tokens`;
+    } else {
+      ctxPct.textContent = '–';
+      ctxBar.style.width = '0%';
+      ctxBar.className = 'bar-fill';
+      ctxSub.textContent = 'ไม่มีแชทที่กำลังทำงาน';
+    }
+
+    const dot = document.getElementById('status-dot');
+    const statusText = document.getElementById('status-text');
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    if (data._status === 'stale') {
+      dot.className = 'status-dot stale';
+      statusText.textContent = `ข้อมูลเก่า (${data._error || 'stale'})`;
+    } else if (data._status === 'error') {
+      dot.className = 'status-dot error';
+      statusText.textContent = `ดึงข้อมูลไม่ได้ (${data._error || 'error'})`;
+    } else {
+      dot.className = 'status-dot';
+      statusText.textContent = `อัปเดต ${hh}:${mm} · ทุก 10 นาที`;
+    }
+  }
+
+  const SAMPLE = {
+    _plan: 'Max (20×)',
+    _status: 'live',
+    limits: [
+      { kind: 'session', percent: 12, resets_at: new Date(Date.now() + 48 * 60000).toISOString() },
+      { kind: 'weekly_all', percent: 10, resets_at: new Date(Date.now() + 3 * 86400000).toISOString() },
+    ],
+    _context: { used: 77582, limit: 200000, percent: 38.8, model: 'claude-opus-4-8' },
+  };
+
+  async function refresh(showSpin) {
+    const btn = document.getElementById('refresh-btn');
+    if (showSpin) btn.classList.add('spin');
+    try {
+      const data = window.claudeUsageAPI
+        ? await window.claudeUsageAPI.getUsage()
+        : SAMPLE;
+      render(data);
+    } finally {
+      if (showSpin) setTimeout(() => btn.classList.remove('spin'), 600);
+    }
+  }
+
+  document.getElementById('refresh-btn').addEventListener('click', () => refresh(true));
+  document.getElementById('close-btn').addEventListener('click', () => {
+    if (window.claudeUsageAPI?.close) window.claudeUsageAPI.close();
+  });
+  document.getElementById('lock-btn').addEventListener('click', () => {
+    if (window.claudeUsageAPI?.lockDisplay) window.claudeUsageAPI.lockDisplay();
+  });
+
+  refresh(false);
+  setInterval(() => refresh(false), REFRESH_MS);
+
+  // ── settings: card color + mascot ──────────────────────────────────
+  const api = window.claudeUsageAPI;
+  const DEFAULT_TINT = '#2e241e'; // shown in the picker; not applied until edited
+  let selectedMascotId = null;
+
+  // Derive a dark card gradient from a single picked tint so any hue stays
+  // dark enough for the cream text to read. hex=null → original brown gradient.
+  function applyColor(hex) {
+    const root = document.documentElement.style;
+    if (!hex) { root.removeProperty('--card-bg'); return; }
+    root.setProperty('--card-bg',
+      `linear-gradient(155deg,` +
+      ` color-mix(in srgb, ${hex} 30%, rgba(28, 22, 18, 0.92)),` +
+      ` color-mix(in srgb, ${hex} 18%, rgba(20, 16, 13, 0.94)))`);
+  }
+
+  // Sprite mascots (capybara) keep the frame animation; static PNGs get the
+  // whole-body bob via the .static class.
+  function applyMascot(m) {
+    const capy = document.querySelector('.capy');
+    capy.className = !m || m.kind === 'sprite' ? 'capy' : 'capy static';
+    capy.style.backgroundImage = `url("${m ? m.src : 'mascots/capybeats.png'}")`;
+    if (m) selectedMascotId = m.id;
+  }
+
+  function buildMascotList(mascots, currentId) {
+    const list = document.getElementById('mascot-list');
+    list.innerHTML = '';
+    for (const m of mascots) {
+      const cell = document.createElement('div');
+      cell.className = 'mascot-cell';
+
+      const el = document.createElement('button');
+      el.className = 'mascot-thumb' + (m.id === currentId ? ' sel' : '');
+      el.title = m.id;
+      el.style.backgroundImage = `url("${m.src}")`;
+      if (m.kind === 'sprite') {
+        // show only the first frame of the sheet
+        el.style.backgroundSize = `${(m.cols || 8) * 100}% ${(m.rows || 9) * 100}%`;
+        el.style.backgroundPosition = '0 0';
+      } else {
+        el.style.backgroundSize = 'contain';
+        el.style.backgroundPosition = 'center';
+      }
+      el.addEventListener('click', async () => {
+        applyMascot(m);
+        list.querySelectorAll('.mascot-thumb').forEach((c) => c.classList.remove('sel'));
+        el.classList.add('sel');
+        if (api) { await api.saveSettings({ mascot: m.id }); await api.refit(); }
+      });
+      cell.appendChild(el);
+
+      // Only user-added mascots can be deleted (a small ✕ shown on hover).
+      if (m.origin === 'user') {
+        const del = document.createElement('button');
+        del.className = 'mascot-del';
+        del.textContent = '×';
+        del.title = 'ลบมาสคอตนี้';
+        del.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          if (!api) return;
+          const wasSelected = selectedMascotId === m.id;
+          const mascots2 = await api.deleteMascot(m.id);
+          if (wasSelected) {
+            const def = mascots2.find((x) => x.kind === 'sprite') || mascots2[0];
+            if (def) { applyMascot(def); await api.saveSettings({ mascot: def.id }); }
+          }
+          buildMascotList(mascots2, selectedMascotId);
+          await api.refit();
+        });
+        cell.appendChild(del);
+      }
+
+      list.appendChild(cell);
+    }
+  }
+
+  async function initSettings() {
+    const settings = api ? await api.getSettings() : {};
+    const mascots = api
+      ? await api.listMascots()
+      : [{ id: 'capybeats', file: 'capybeats.png', kind: 'sprite', cols: 8, rows: 9, src: 'mascots/capybeats.png' }];
+
+    applyColor(settings.cardColor || null);
+    document.getElementById('card-color').value = settings.cardColor || DEFAULT_TINT;
+
+    const current =
+      mascots.find((m) => m.id === settings.mascot) ||
+      mascots.find((m) => m.kind === 'sprite') ||
+      mascots[0];
+    if (current) applyMascot(current);
+    selectedMascotId = current ? current.id : null;
+    buildMascotList(mascots, selectedMascotId);
+
+    document.getElementById('mascot-add').addEventListener('click', async () => {
+      if (!api) return;
+      const res = await api.addMascot();
+      const mascots2 = res.mascots || [];
+      const newId = res.added && res.added.length ? res.added[res.added.length - 1] : null;
+      const pick = newId ? mascots2.find((m) => m.id === newId) : null;
+      if (pick) {
+        applyMascot(pick); // sets selectedMascotId
+        await api.saveSettings({ mascot: pick.id });
+      }
+      buildMascotList(mascots2, selectedMascotId);
+      await api.refit();
+    });
+
+    document.getElementById('card-color').addEventListener('input', async (e) => {
+      applyColor(e.target.value);
+      if (api) await api.saveSettings({ cardColor: e.target.value });
+    });
+    document.getElementById('color-reset').addEventListener('click', async () => {
+      applyColor(null);
+      document.getElementById('card-color').value = DEFAULT_TINT;
+      if (api) await api.saveSettings({ cardColor: null });
+    });
+    document.getElementById('settings-btn').addEventListener('click', async () => {
+      const p = document.getElementById('settings-panel');
+      const btn = document.getElementById('settings-btn');
+      p.hidden = !p.hidden;
+      btn.classList.toggle('active', !p.hidden);
+      if (api) await api.refit();
+    });
+  }
+
+  initSettings();
+</script>
+
+</body>
+</html>
