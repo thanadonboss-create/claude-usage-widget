@@ -1,6 +1,6 @@
 {
   "name": "claude-usage-widget",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "description": "Floating desktop widget showing Claude usage (session / weekly).",
   "main": "main.js",
   "scripts": {
